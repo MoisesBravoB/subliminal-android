@@ -36,6 +36,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install buildozer cython==0.29.36
+          python -c "
+          import buildozer.targets.android as a, pathlib
+          p = pathlib.Path(a.__file__)
+          txt = p.read_text(encoding='utf-8')
+          old = 'build_tools_versions.append(parse(version))'
+          new = 'v = parse(version)\n            if not v.is_prerelease:\n                build_tools_versions.append(v)'
+          assert old in txt, 'Pattern not found in buildozer android.py'
+          p.write_text(txt.replace(old, new, 1), encoding='utf-8')
+          print('Patched Buildozer to ignore prerelease build-tools (e.g. 38.0.0-rc1)')
+          "
 
       - name: Cache de Buildozer y Android SDK
         uses: actions/cache@v4
