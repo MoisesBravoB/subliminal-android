@@ -1,4 +1,4 @@
-"""Hook de python-for-android para inyectar el AccessibilityService y su XML en el APK."""
+"""Hook de python-for-android para inyectar el AccessibilityService en proceso aislado."""
 
 from pathlib import Path
 import shutil
@@ -6,6 +6,8 @@ import shutil
 SERVICE_XML = """
     <service
         android:name="org.subliminal.subliminalflash.SubliminalAccessibilityService"
+        android:process=":subliminal_bg"
+        android:stopWithTask="false"
         android:exported="true"
         android:label="Subliminal Flash"
         android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
@@ -35,12 +37,19 @@ def before_apk_build(toolchain) -> None:
         shutil.copy2(src_xml, dst_xml)
         print(f"[p4a_hook] Copiado {dst_xml}")
 
-    # 2. Inyectar la declaración del <service> dentro de AndroidManifest.tmpl.xml
+    # 2. Inyectar (o actualizar) la declaración del <service> dentro de AndroidManifest.tmpl.xml
     tmpl = dist_dir / "templates" / "AndroidManifest.tmpl.xml"
     if tmpl.exists():
         text = tmpl.read_text(encoding="utf-8")
-        if "SubliminalAccessibilityService" not in text:
-            if "</application>" in text:
-                text = text.replace("</application>", SERVICE_XML + "\n    </application>", 1)
-                tmpl.write_text(text, encoding="utf-8")
-                print("[p4a_hook] SubliminalAccessibilityService inyectado en AndroidManifest.tmpl.xml")
+        # Si ya existe de una compilación en caché anterior, reemplazar el bloque viejo
+        start_marker = '<service\n        android:name="org.subliminal.subliminalflash.SubliminalAccessibilityService"'
+        if start_marker in text:
+            s_idx = text.index(start_marker)
+            e_idx = text.index("</service>", s_idx) + len("</service>")
+            text = text[:s_idx] + SERVICE_XML.strip() + text[e_idx:]
+            tmpl.write_text(text, encoding="utf-8")
+            print("[p4a_hook] SubliminalAccessibilityService actualizado en AndroidManifest.tmpl.xml")
+        elif "SubliminalAccessibilityService" not in text and "</application>" in text:
+            text = text.replace("</application>", SERVICE_XML + "\n    </application>", 1)
+            tmpl.write_text(text, encoding="utf-8")
+            print("[p4a_hook] SubliminalAccessibilityService inyectado en AndroidManifest.tmpl.xml")

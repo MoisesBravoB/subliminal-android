@@ -34,15 +34,27 @@ def is_accessibility_service_enabled() -> bool:
     if not is_android():
         return True
     try:
-        from jnius import autoclass
+        from jnius import autoclass, cast
 
+        # 1. Consultar al AccessibilityManager del sistema (funciona entre procesos :subliminal_bg)
         try:
-            Svc = autoclass("org.subliminal.subliminalflash.SubliminalAccessibilityService")
-            if Svc.isRunning():
-                return True
+            Context = autoclass("android.content.Context")
+            AccessibilityServiceInfo = autoclass("android.accessibilityservice.AccessibilityServiceInfo")
+            act = _get_activity()
+            am = cast(
+                "android.view.accessibility.AccessibilityManager",
+                act.getSystemService(Context.ACCESSIBILITY_SERVICE),
+            )
+            enabled_list = am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            if enabled_list is not None:
+                for i in range(enabled_list.size()):
+                    info = enabled_list.get(i)
+                    if info is not None and "SubliminalAccessibilityService" in str(info.getId()):
+                        return True
         except Exception:
             pass
 
+        # 2. Fallback: Settings.Secure
         SettingsSecure = autoclass("android.provider.Settings$Secure")
         act = _get_activity()
         enabled = SettingsSecure.getString(
@@ -190,14 +202,18 @@ def request_ignore_battery_optimizations() -> None:
 
 
 def trigger_native_test_flash() -> bool:
-    """Dispara un destello de prueba inmediato desde el AccessibilityService nativo."""
-    if not is_android():
+    """Dispara un destello de prueba inmediato al proceso aislado :subliminal_bg vía Broadcast."""
+    if not is_android() or not is_accessibility_service_enabled():
         return False
     try:
         from jnius import autoclass
 
-        Svc = autoclass("org.subliminal.subliminalflash.SubliminalAccessibilityService")
-        return bool(Svc.triggerTestFlash())
+        Intent = autoclass("android.content.Intent")
+        act = _get_activity()
+        intent = Intent("org.subliminal.subliminalflash.ACTION_TEST_FLASH")
+        intent.setPackage(act.getPackageName())
+        act.sendBroadcast(intent)
+        return True
     except Exception:
         return False
 

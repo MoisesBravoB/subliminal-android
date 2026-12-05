@@ -5,7 +5,7 @@ package.domain = org.subliminal
 source.dir = .
 source.include_exts = py,png,jpg,kv,atlas,json
 source.exclude_dirs = .venv,venv,.git,.github,bin,.buildozer,__pycache__,service,android_extra
-version = 1.3.0
+version = 1.3.1
 
 requirements = python3,kivy==2.3.1,pyjnius,charset-normalizer==3.3.2
 

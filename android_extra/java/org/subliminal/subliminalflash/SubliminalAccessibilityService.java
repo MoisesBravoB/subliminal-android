@@ -5,9 +5,10 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ServiceInfo;
+import android.content.IntentFilter;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
@@ -44,6 +45,7 @@ public class SubliminalAccessibilityService extends AccessibilityService {
     private static final String CHANNEL_ID = "subliminal_flash_bg";
     private static final int NOTIF_ID = 1042;
     private static final String CUSTOM_CATEGORY = "Mis mensajes";
+    public static final String ACTION_TEST_FLASH = "org.subliminal.subliminalflash.ACTION_TEST_FLASH";
 
     private static volatile SubliminalAccessibilityService sInstance = null;
 
@@ -54,6 +56,23 @@ public class SubliminalAccessibilityService extends AccessibilityService {
     private int seqIndex = 0;
     private boolean running = false;
     private TextView currentView = null;
+    private boolean receiverRegistered = false;
+
+    private final BroadcastReceiver testFlashReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent != null && ACTION_TEST_FLASH.equals(intent.getAction())) {
+                if (mainHandler != null) {
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            flashOnceNow(true);
+                        }
+                    });
+                }
+            }
+        }
+    };
 
     private final Runnable tickRunnable = new Runnable() {
         @Override
@@ -94,15 +113,37 @@ public class SubliminalAccessibilityService extends AccessibilityService {
         running = true;
 
         startForegroundSafely();
+        registerTestReceiver();
 
         mainHandler.removeCallbacks(tickRunnable);
         mainHandler.postDelayed(tickRunnable, 1500);
-        Log.i(TAG, "SubliminalAccessibilityService conectado y activo");
+        Log.i(TAG, "SubliminalAccessibilityService conectado en proceso aislado :subliminal_bg");
+    }
+
+    private void registerTestReceiver() {
+        if (receiverRegistered) return;
+        try {
+            IntentFilter filter = new IntentFilter(ACTION_TEST_FLASH);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(testFlashReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(testFlashReceiver, filter);
+            }
+            receiverRegistered = true;
+        } catch (Throwable t) {
+            Log.w(TAG, "No se pudo registrar receptor de prueba: " + t.getMessage());
+        }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         return START_STICKY;
+    }
+
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        // Ignorar cierre de la actividad UI: este servicio corre en su propio proceso (:subliminal_bg)
+        Log.i(TAG, "UI cerrada por el usuario; el servicio subliminal sigue activo.");
     }
 
     @Override
@@ -118,6 +159,13 @@ public class SubliminalAccessibilityService extends AccessibilityService {
     @Override
     public void onDestroy() {
         running = false;
+        if (receiverRegistered) {
+            try {
+                unregisterReceiver(testFlashReceiver);
+            } catch (Throwable ignored) {
+            }
+            receiverRegistered = false;
+        }
         if (mainHandler != null) {
             mainHandler.removeCallbacksAndMessages(null);
         }
