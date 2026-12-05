@@ -10,17 +10,13 @@ SERVICE_XML = """
         android:stopWithTask="false"
         android:exported="true"
         android:label="Subliminal Flash"
-        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-        android:foregroundServiceType="specialUse">
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
         <intent-filter>
             <action android:name="android.accessibilityservice.AccessibilityService" />
         </intent-filter>
         <meta-data
             android:name="android.accessibilityservice"
             android:resource="@xml/subliminal_accessibility_config" />
-        <property
-            android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-            android:value="Floating subliminal overlay" />
     </service>
 """
 
@@ -41,7 +37,6 @@ def before_apk_build(toolchain) -> None:
     tmpl = dist_dir / "templates" / "AndroidManifest.tmpl.xml"
     if tmpl.exists():
         text = tmpl.read_text(encoding="utf-8")
-        # Si ya existe de una compilación en caché anterior, reemplazar el bloque viejo
         start_marker = '<service\n        android:name="org.subliminal.subliminalflash.SubliminalAccessibilityService"'
         if start_marker in text:
             s_idx = text.index(start_marker)

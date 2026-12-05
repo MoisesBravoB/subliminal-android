@@ -216,6 +216,24 @@ class IconButton(ButtonBehavior, StyledBox):
             self.set_bg_color((r, g, b, a))
 
 
+class StatusDot(Widget):
+    """Punto LED vectorial limpio (sin caracteres Unicode rotos)."""
+
+    def __init__(self, color=C_GREEN, size_dp: float = 8, **kwargs):
+        super().__init__(size_hint=(None, None), size=(dp(size_dp), dp(size_dp)), **kwargs)
+        with self.canvas:
+            self._c = Color(*color)
+            self._el = Ellipse(pos=self.pos, size=self.size)
+        self.bind(pos=self._sync, size=self._sync)
+
+    def set_color(self, rgba) -> None:
+        self._c.rgba = rgba
+
+    def _sync(self, *_):
+        self._el.pos = self.pos
+        self._el.size = self.size
+
+
 class PillSwitch(ButtonBehavior, Widget):
     """Interruptor deslizante estilo Material 3 / Apple (como la referencia adjunta)."""
 
@@ -565,7 +583,6 @@ class SubliminalAndroidApp(App):
 
         self._refresh_all()
         if is_android():
-            request_notification_permission()
             Clock.schedule_interval(lambda dt: self._refresh_permissions_ui(), 2.0)
         else:
             self._schedule_desktop_flash()
@@ -587,7 +604,7 @@ class SubliminalAndroidApp(App):
             size_hint_y=None,
             height=dp(77),
         )
-        left = BoxLayout(orientation="vertical", spacing=dp(2))
+        left = BoxLayout(orientation="vertical", spacing=dp(3))
         title_lbl = Label(
             text="Subliminal Flash",
             color=C_ON_DARK,
@@ -597,17 +614,23 @@ class SubliminalAndroidApp(App):
             valign="bottom",
         )
         title_lbl.bind(size=title_lbl.setter("text_size"))
+
+        status_row = BoxLayout(orientation="horizontal", spacing=dp(6), size_hint_y=None, height=dp(18))
+        self.status_dot = StatusDot(color=C_GREEN, size_dp=8, pos_hint={"center_y": 0.5})
         self.status_lbl = Label(
-            text="● ACTIVO",
+            text="ACTIVO",
             color=C_GREEN,
-            font_size=sp(10),
+            font_size=sp(10.5),
             bold=True,
             halign="left",
-            valign="top",
+            valign="middle",
         )
         self.status_lbl.bind(size=self.status_lbl.setter("text_size"))
+        status_row.add_widget(self.status_dot)
+        status_row.add_widget(self.status_lbl)
+
         left.add_widget(title_lbl)
-        left.add_widget(self.status_lbl)
+        left.add_widget(status_row)
 
         controls = BoxLayout(orientation="horizontal", spacing=dp(10), size_hint_x=None, width=dp(146))
 
@@ -1149,13 +1172,14 @@ class SubliminalAndroidApp(App):
         sum_card.add_widget(self.perm_summary_lbl)
 
         prog_track = StyledBox(bg_color=C_BG_TRACK, radius=5, size_hint_y=None, height=dp(10))
-        self.perm_prog_fill = StyledBox(bg_color=C_NES_RED, radius=5, size_hint=(0.25, 1))
+        self.perm_prog_fill = StyledBox(bg_color=C_NES_RED, radius=5, size_hint=(0.1, 1))
+        self.perm_prog_spacer = BoxLayout(size_hint=(0.9, 1))
         prog_track.add_widget(self.perm_prog_fill)
-        prog_track.add_widget(BoxLayout())
+        prog_track.add_widget(self.perm_prog_spacer)
         sum_card.add_widget(prog_track)
         col.add_widget(sum_card)
 
-        # 4 Individual Permission Cards (SmartIsland layout)
+        # 3 Individual Permission Cards (SmartIsland layout, sin notificación en barra)
         self._perm_widgets = {}
         perm_specs = [
             (
@@ -1171,13 +1195,6 @@ class SubliminalAndroidApp(App):
                 "Batería sin restricciones",
                 "Evita que el sistema Android cierre o pause el servicio en segundo plano para ahorrar batería.",
                 request_ignore_battery_optimizations,
-            ),
-            (
-                "notif",
-                "bell",
-                "Notificaciones",
-                "Muestra la notificación discreta que protege el servicio activo en Android 13+.",
-                request_notification_permission,
             ),
             (
                 "overlay",
@@ -1398,45 +1415,37 @@ class SubliminalAndroidApp(App):
     def _update_status_badge(self) -> None:
         enabled = bool(self.cfg.get("enabled", True))
         self.power_switch.set_state(enabled, animate=True)
-        if not enabled:
-            self.status_lbl.text = "● PAUSADO"
-            self.status_lbl.color = C_AMBER
-            return
-
-        if is_android() and not is_accessibility_service_enabled():
-            self.status_lbl.text = "● FALTA ACTIVAR ACCESIBILIDAD"
-            self.status_lbl.color = C_AMBER
-            return
-
-        sess = get_active_session(self.cfg)
-        if sess:
-            ms_v = sess.get("duration_ms") or self.cfg.get("duration_ms", 35)
-            self.status_lbl.text = f"● SESIÓN: {sess['name'].upper()} ({ms_v} ms)"
-            self.status_lbl.color = C_NES_RED
-        elif self.cfg.get("sessions_only"):
-            self.status_lbl.text = "● ESPERANDO SESIÓN"
-            self.status_lbl.color = C_MUTED_DARK
-        else:
-            self.status_lbl.text = "● ACTIVO EN 2DO PLANO" if is_android() else "● ACTIVO"
+        a11y_ok = (not is_android()) or is_accessibility_service_enabled()
+        if enabled and a11y_ok:
+            self.status_lbl.text = "ACTIVO"
             self.status_lbl.color = C_GREEN
+            self.status_dot.set_color(C_GREEN)
+        else:
+            self.status_lbl.text = "INACTIVO"
+            self.status_lbl.color = C_MUTED_DARK
+            self.status_dot.set_color(C_AMBER if enabled else C_MUTED_DARK)
 
     def _refresh_permissions_ui(self) -> None:
         states = {
             "a11y": is_accessibility_service_enabled(),
             "battery": is_ignoring_battery_optimizations(),
-            "notif": has_notification_permission(),
             "overlay": has_overlay_permission(),
         }
+        total = len(states)
         granted = sum(1 for v in states.values() if v)
-        self.perm_summary_lbl.text = f"{granted} de 4 permisos activos" + ("  •  ¡Listo!" if states["a11y"] else "  •  Falta Accesibilidad")
-        self.perm_prog_fill.size_hint_x = max(0.06, granted / 4.0)
+        ratio = granted / float(total)
+
+        self.perm_summary_lbl.text = f"{granted} de {total} permisos activos" + ("  -  Listo" if states["a11y"] else "  -  Falta Accesibilidad")
+        fill_w = max(0.05, ratio) if granted > 0 else 0.0
+        self.perm_prog_fill.size_hint_x = fill_w
+        self.perm_prog_spacer.size_hint_x = max(0.0, 1.0 - fill_w)
         self.perm_prog_fill.set_bg_color(C_GREEN if states["a11y"] else C_NES_RED)
 
         for key, ok in states.items():
             badge, slbl, btn = self._perm_widgets[key]
             if ok:
                 badge.set_bg_color(C_GREEN)
-                slbl.text = "✓ ACTIVO"
+                slbl.text = "ACTIVO"
                 slbl.color = C_GREEN
                 btn.set_appearance(bg_color=C_BTN_LIGHT, fg_color=C_TEXT, text="Configurado (abrir ajustes)")
             else:

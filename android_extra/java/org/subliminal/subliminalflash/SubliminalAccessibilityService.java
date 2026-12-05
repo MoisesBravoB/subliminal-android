@@ -112,7 +112,7 @@ public class SubliminalAccessibilityService extends AccessibilityService {
         powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
         running = true;
 
-        startForegroundSafely();
+        // Corre silenciosamente como AccessibilityService (sin notificación en la barra, igual que SmartIsland)
         registerTestReceiver();
 
         mainHandler.removeCallbacks(tickRunnable);
