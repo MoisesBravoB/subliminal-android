@@ -11,8 +11,9 @@ MIN_DURATION_MS = 5
 MAX_DURATION_MS = 5000
 
 RECOMMENDED_FONT_STYLES = [
-    "Moderna (Sans)",
-    "Limpia (Bold)",
+    "Fuente del sistema (SO)",
+    "Sistema Negrita (SO)",
+    "Limpia (Sans)",
     "Monoespaciada",
     "Editorial (Serif)",
 ]
@@ -38,7 +39,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "interval_min_s": 5.0,
     "interval_max_s": 12.0,
     "order_mode": "random",
-    "font_style": "Moderna (Sans)",
+    "font_style": "Fuente del sistema (SO)",
     "font_size": 24,
     "text_color": "#FFFFFF",
     "bg_style": "pill",  # "transparent" | "pill"
@@ -53,12 +54,21 @@ DEFAULT_CONFIG: dict[str, Any] = {
 def get_config_path(data_dir: str | None = None) -> Path:
     if data_dir:
         base = Path(data_dir)
-    elif os.environ.get("ANDROID_PRIVATE"):
-        base = Path(os.environ["ANDROID_PRIVATE"]) / "subliminal_data"
     else:
         base = Path(__file__).resolve().parent
     base.mkdir(parents=True, exist_ok=True)
-    return base / "config.json"
+    return base / "subliminal_config.json"
+
+
+def export_catalog_json(data_dir: str | None = None) -> None:
+    """Guarda el catálogo en subliminal_catalog.json para que el servicio Java nativo lo lea."""
+    base = Path(data_dir) if data_dir else Path(__file__).resolve().parent
+    try:
+        base.mkdir(parents=True, exist_ok=True)
+        with open(base / "subliminal_catalog.json", "w", encoding="utf-8") as f:
+            json.dump(CATALOG, f, ensure_ascii=False)
+    except Exception:
+        pass
 
 
 def load_config(data_dir: str | None = None) -> dict[str, Any]:

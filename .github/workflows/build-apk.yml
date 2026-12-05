@@ -43,9 +43,9 @@ jobs:
           path: |
             .buildozer
             ~/.buildozer
-          key: ${{ runner.os }}-buildozer-v4-${{ hashFiles('buildozer.spec', 'pip-constraints.txt') }}
+          key: ${{ runner.os }}-buildozer-v5-${{ hashFiles('buildozer.spec', 'pip-constraints.txt', 'p4a_hook.py') }}
           restore-keys: |
-            ${{ runner.os }}-buildozer-v4-
+            ${{ runner.os }}-buildozer-v5-
 
       - name: Compilar APK debug con Buildozer
         env:

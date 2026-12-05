@@ -1,11 +1,10 @@
-"""Puente nativo Android vía pyjnius para overlay flotante y servicio en segundo plano."""
+"""Puente nativo Android vía pyjnius para Accesibilidad, permisos y overlay."""
 
 import random
 from typing import Any
 
 from kivy.utils import platform
 
-# Mantiene referencias fuertes a los Runnables para que Python no los libere antes de ejecutarse en Java
 _ACTIVE_RUNNABLES: set = set()
 LAST_OVERLAY_ERROR: str = ""
 
@@ -14,17 +13,63 @@ def is_android() -> bool:
     return platform == "android"
 
 
-def _get_context():
+def _get_activity():
     from jnius import autoclass
 
-    try:
-        PythonService = autoclass("org.kivy.android.PythonService")
-        if PythonService.mService is not None:
-            return PythonService.mService
-    except Exception:
-        pass
     PythonActivity = autoclass("org.kivy.android.PythonActivity")
     return PythonActivity.mActivity
+
+
+def get_android_files_dir() -> str | None:
+    if not is_android():
+        return None
+    try:
+        act = _get_activity()
+        return str(act.getFilesDir().getAbsolutePath())
+    except Exception:
+        return None
+
+
+def is_accessibility_service_enabled() -> bool:
+    if not is_android():
+        return True
+    try:
+        from jnius import autoclass
+
+        try:
+            Svc = autoclass("org.subliminal.subliminalflash.SubliminalAccessibilityService")
+            if Svc.isRunning():
+                return True
+        except Exception:
+            pass
+
+        SettingsSecure = autoclass("android.provider.Settings$Secure")
+        act = _get_activity()
+        enabled = SettingsSecure.getString(
+            act.getContentResolver(),
+            SettingsSecure.ENABLED_ACCESSIBILITY_SERVICES,
+        )
+        if not enabled:
+            return False
+        return "SubliminalAccessibilityService" in str(enabled)
+    except Exception:
+        return False
+
+
+def request_accessibility_permission() -> None:
+    if not is_android():
+        return
+    try:
+        from jnius import autoclass
+
+        Settings = autoclass("android.provider.Settings")
+        Intent = autoclass("android.content.Intent")
+        act = _get_activity()
+        intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        act.startActivity(intent)
+    except Exception:
+        pass
 
 
 def has_overlay_permission() -> bool:
@@ -37,8 +82,7 @@ def has_overlay_permission() -> bool:
         if BuildVersion.SDK_INT < 23:
             return True
         Settings = autoclass("android.provider.Settings")
-        ctx = _get_context()
-        return bool(Settings.canDrawOverlays(ctx))
+        return bool(Settings.canDrawOverlays(_get_activity()))
     except Exception:
         return False
 
@@ -49,15 +93,14 @@ def request_overlay_permission() -> None:
     try:
         from jnius import autoclass
 
-        PythonActivity = autoclass("org.kivy.android.PythonActivity")
         Settings = autoclass("android.provider.Settings")
         Intent = autoclass("android.content.Intent")
         Uri = autoclass("android.net.Uri")
 
-        activity = PythonActivity.mActivity
-        uri = Uri.parse("package:" + activity.getPackageName())
+        act = _get_activity()
+        uri = Uri.parse("package:" + act.getPackageName())
         intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, uri)
-        activity.startActivity(intent)
+        act.startActivity(intent)
     except Exception:
         pass
 
@@ -76,30 +119,56 @@ def request_notification_permission() -> None:
         pass
 
 
-def start_background_service(data_dir: str) -> bool:
+def is_ignoring_battery_optimizations() -> bool:
     if not is_android():
+        return True
+    try:
+        from jnius import autoclass, cast
+
+        BuildVersion = autoclass("android.os.Build$VERSION")
+        if BuildVersion.SDK_INT < 23:
+            return True
+        Context = autoclass("android.content.Context")
+        act = _get_activity()
+        pm = cast("android.os.PowerManager", act.getSystemService(Context.POWER_SERVICE))
+        return bool(pm.isIgnoringBatteryOptimizations(act.getPackageName()))
+    except Exception:
         return False
+
+
+def has_notification_permission() -> bool:
+    if not is_android():
+        return True
+    try:
+        from jnius import autoclass, cast
+
+        Context = autoclass("android.content.Context")
+        BuildVersion = autoclass("android.os.Build$VERSION")
+        act = _get_activity()
+        if BuildVersion.SDK_INT >= 24:
+            nm = cast("android.app.NotificationManager", act.getSystemService(Context.NOTIFICATION_SERVICE))
+            return bool(nm.areNotificationsEnabled())
+        return True
+    except Exception:
+        return True
+
+
+def open_app_details_settings() -> None:
+    if not is_android():
+        return
     try:
         from jnius import autoclass
 
-        PythonActivity = autoclass("org.kivy.android.PythonActivity")
-        activity = PythonActivity.mActivity
-        service = autoclass("org.subliminal.subliminalflash.ServiceSubliminal")
-        # En python-for-android con :foreground, start() acepta 5 args (notificación persistente)
-        try:
-            service.start(
-                activity,
-                "",
-                "Subliminal Flash",
-                "Activo en segundo plano",
-                str(data_dir),
-            )
-            return True
-        except Exception:
-            service.start(activity, str(data_dir))
-            return True
+        Settings = autoclass("android.provider.Settings")
+        Intent = autoclass("android.content.Intent")
+        Uri = autoclass("android.net.Uri")
+
+        act = _get_activity()
+        uri = Uri.parse("package:" + act.getPackageName())
+        intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri)
+        act.startActivity(intent)
     except Exception:
-        return False
+        pass
 
 
 def request_ignore_battery_optimizations() -> None:
@@ -108,30 +177,27 @@ def request_ignore_battery_optimizations() -> None:
     try:
         from jnius import autoclass
 
-        PythonActivity = autoclass("org.kivy.android.PythonActivity")
         Settings = autoclass("android.provider.Settings")
         Intent = autoclass("android.content.Intent")
         Uri = autoclass("android.net.Uri")
 
-        activity = PythonActivity.mActivity
-        uri = Uri.parse("package:" + activity.getPackageName())
+        act = _get_activity()
+        uri = Uri.parse("package:" + act.getPackageName())
         intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, uri)
-        activity.startActivity(intent)
+        act.startActivity(intent)
     except Exception:
         pass
 
 
-def stop_background_service() -> bool:
+def trigger_native_test_flash() -> bool:
+    """Dispara un destello de prueba inmediato desde el AccessibilityService nativo."""
     if not is_android():
         return False
     try:
         from jnius import autoclass
 
-        PythonActivity = autoclass("org.kivy.android.PythonActivity")
-        activity = PythonActivity.mActivity
-        service = autoclass("org.subliminal.subliminalflash.ServiceSubliminal")
-        service.stop(activity)
-        return True
+        Svc = autoclass("org.subliminal.subliminalflash.SubliminalAccessibilityService")
+        return bool(Svc.triggerTestFlash())
     except Exception:
         return False
 
@@ -149,12 +215,9 @@ def _hex_to_argb_int(hex_color: str, alpha_0_255: int = 255) -> int:
 
 
 def show_android_overlay(text: str, cfg: dict[str, Any]) -> bool:
-    """Muestra un TextView flotante nativo sobre cualquier app sin bloquear toques."""
+    """Fallback de prueba vía SYSTEM_ALERT_WINDOW cuando Accesibilidad aún no está activa."""
     global LAST_OVERLAY_ERROR
-    if not is_android() or not text:
-        return False
-    if not has_overlay_permission():
-        LAST_OVERLAY_ERROR = "Sin permiso de superposición"
+    if not is_android() or not text or not has_overlay_permission():
         return False
     try:
         from jnius import PythonJavaClass, autoclass, cast, java_method
@@ -172,9 +235,8 @@ def show_android_overlay(text: str, cfg: dict[str, Any]) -> bool:
         Looper = autoclass("android.os.Looper")
         JString = autoclass("java.lang.String")
 
-        ctx = _get_context()
-        raw_wm = ctx.getSystemService(Context.WINDOW_SERVICE)
-        wm = cast("android.view.WindowManager", raw_wm)
+        ctx = _get_activity()
+        wm = cast("android.view.WindowManager", ctx.getSystemService(Context.WINDOW_SERVICE))
         handler = Handler(Looper.getMainLooper())
 
         duration_ms = max(5, int(cfg.get("duration_ms", 35)))
@@ -198,10 +260,7 @@ def show_android_overlay(text: str, cfg: dict[str, Any]) -> bool:
                 try:
                     self._wm.removeViewImmediate(self._view)
                 except Exception:
-                    try:
-                        self._wm.removeView(self._view)
-                    except Exception:
-                        pass
+                    pass
                 finally:
                     _ACTIVE_RUNNABLES.discard(self)
 
@@ -210,7 +269,6 @@ def show_android_overlay(text: str, cfg: dict[str, Any]) -> bool:
 
             @java_method("()V")
             def run(self):
-                global LAST_OVERLAY_ERROR
                 try:
                     tv = TextView(ctx)
                     tv.setText(cast("java.lang.CharSequence", JString(text)))
@@ -223,10 +281,12 @@ def show_android_overlay(text: str, cfg: dict[str, Any]) -> bool:
                         tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
                     elif font_style == "Editorial (Serif)":
                         tv.setTypeface(Typeface.SERIF, Typeface.BOLD)
-                    elif font_style == "Limpia (Bold)":
+                    elif font_style == "Limpia (Sans)":
                         tv.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD)
-                    else:
+                    elif font_style == "Sistema Negrita (SO)":
                         tv.setTypeface(Typeface.DEFAULT_BOLD)
+                    else:
+                        tv.setTypeface(Typeface.DEFAULT)
 
                     if bg_style == "pill":
                         bg = GradientDrawable()
@@ -254,7 +314,6 @@ def show_android_overlay(text: str, cfg: dict[str, Any]) -> bool:
                         flags,
                         PixelFormat.TRANSLUCENT,
                     )
-
                     if position == "top":
                         params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL
                         params.y = 180
@@ -272,7 +331,6 @@ def show_android_overlay(text: str, cfg: dict[str, Any]) -> bool:
                     remover = RemoveRunnable(wm, tv)
                     _ACTIVE_RUNNABLES.add(remover)
                     handler.postDelayed(remover, duration_ms)
-                    LAST_OVERLAY_ERROR = ""
                 except Exception as exc:
                     LAST_OVERLAY_ERROR = str(exc)
                 finally:
